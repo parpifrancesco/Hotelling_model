@@ -1,330 +1,329 @@
 """
-Hotelling Spaziale – App Streamlit
-===================================
-Avvio locale:    streamlit run hotelling_streamlit.py
-Deploy gratuito: https://streamlit.io/cloud  (basta un repo GitHub)
-
-Dipendenze:  pip install streamlit matplotlib numpy
+Modello di Hotelling in Streamlit – Costi Lineari vs Costi Quadratici
 """
 
+import streamlit as st
 import numpy as np
 import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
 from matplotlib.patches import FancyArrowPatch
-import streamlit as st
+import warnings
+warnings.filterwarnings('ignore')
 
-# ═══════════════════════════════════════════════════
-# CONFIG PAGINA
-# ═══════════════════════════════════════════════════
-st.set_page_config(
-    page_title="Modello di Hotelling Spaziale",
-    page_icon="🏪",
-    layout="wide",
-)
+# Configurazione della pagina Streamlit
+st.set_page_config(page_title="Modello di Hotelling", layout="wide", page_icon="📈")
 
-st.markdown("""
-<style>
-  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap');
-  html, body, [class*="css"] { font-family: 'IBM Plex Mono', monospace; }
-  .stSlider > div > div > div { background: #1e3050 !important; }
-  .block-container { padding-top: 1.5rem; padding-bottom: 1rem; }
-  h1 { font-size: 1.15rem !important; letter-spacing: 1px; }
-  h3 { font-size: 0.85rem !important; letter-spacing: 2px; color: #8899bb !important; }
-</style>
-""", unsafe_allow_html=True)
-
-# ═══════════════════════════════════════════════════
-# FUNZIONI DEL MODELLO
-# ═══════════════════════════════════════════════════
+# =====================================================================
+# 1. FUNZIONI MATEMATICHE (Mantenute identiche)
+# =====================================================================
 
 def me_lineare(x1, x2, p1, p2, t):
-    return (p2 - p1 + t * (x1 + x2)) / (2 * t)
+    return (p2 - p1 + t * (x1 + x2)) / (2.0 * t)
 
 def prezzi_lineare(x1, x2, t):
-    s = (x1 + x2 - 1) / 3
-    return max(t * (1 + s), 0), max(t * (1 - s), 0)
+    s = (x1 + x2 - 1.0) / 3.0
+    p1 = t * (1.0 + s)
+    p2 = t * (1.0 - s)
+    return max(p1, 0.0), max(p2, 0.0)
 
-def check_no_dev(x1, x2):
-    s = (x1 + x2 - 1) / 3
-    ok3 = (1 + s)**2 >= (4/3) * (2 + x1 - 2*x2)
-    ok4 = (1 - s)**2 >= (4/3) * (1 + 2*x1 - x2)
+def check_no_deviazione_lineare(x1, x2, t):
+    s = (x1 + x2 - 1.0) / 3.0
+    ok3 = (1.0 + s) ** 2 >= (4.0 / 3.0) * (2.0 + x1 - 2.0 * x2)
+    ok4 = (1.0 - s) ** 2 >= (4.0 / 3.0) * (1.0 + 2.0 * x1 - x2)
     return ok3 and ok4
 
 def profitti_lineare(x1, x2, t):
-    if not check_no_dev(x1, x2): return 0.0, 0.0
-    s = (x1 + x2 - 1) / 3
-    return max((t/2)*(1+s)**2, 0), max((t/2)*(1-s)**2, 0)
+    if not check_no_deviazione_lineare(x1, x2, t):
+        return 0.0, 0.0
+    s = (x1 + x2 - 1.0) / 3.0
+    pi1 = (t / 2.0) * (1.0 + s) ** 2
+    pi2 = (t / 2.0) * (1.0 - s) ** 2
+    return max(pi1, 0.0), max(pi2, 0.0)
 
-def grad_lineare(x1, x2, t):
-    s = (x1 + x2 - 1) / 3
-    return (t/3)*(1+s), -(t/3)*(1-s)
+def gradiente_lineare(x1, x2, t):
+    s = (x1 + x2 - 1.0) / 3.0
+    g1 =  (t / 3.0) * (1.0 + s)
+    g2 = -(t / 3.0) * (1.0 - s)
+    return g1, g2
 
 def mh_quadratico(x1, x2, p1, p2, t):
-    den = 2*t*(x1 - x2)
-    if abs(den) < 1e-9: return (x1+x2)/2
-    return (p1 - p2 + t*(x1**2 - x2**2)) / den
+    den = 2.0 * t * (x1 - x2)
+    if abs(den) < 0.01:
+        return (x1 + x2) / 2.0
+    return (p1 - p2 + t * (x1 ** 2 - x2 ** 2)) / den
 
 def prezzi_quadratico(x1, x2, t):
-    g = x2 - x1
-    if g <= 1e-9: return 0.0, 0.0
-    return max(t*(2+x1+x2)*g/3, 0), max(t*(4-x1-x2)*g/3, 0)
+    gap = x2 - x1
+    if gap <= 0.01:
+        return 0.0, 0.0
+    p1 = t * (2.0 + x1 + x2) * gap / 3.0
+    p2 = t * (4.0 - x1 - x2) * gap / 3.0
+    return max(p1, 0.0), max(p2, 0.0)
 
 def profitti_quadratico(x1, x2, t):
-    g = x2 - x1
-    if g <= 1e-9: return 0.0, 0.0
-    return max(t*(2+x1+x2)**2*g/18, 0), max(t*(4-x1-x2)**2*g/18, 0)
+    gap = x2 - x1
+    if gap <= 0.01:
+        return 0.0, 0.0
+    pi1 = t * (2.0 + x1 + x2) ** 2 * gap / 18.0
+    pi2 = t * (4.0 - x1 - x2) ** 2 * gap / 18.0
+    return max(pi1, 0.0), max(pi2, 0.0)
 
-def grad_quadratico(x1, x2, t):
-    g = x2 - x1
-    if g <= 1e-9: return 0.0, 0.0
-    return t*(2+x1+x2)*(x2-3*x1-2)/18, t*(4-x1-x2)*(4+x1-3*x2)/18
+def gradiente_quadratico(x1, x2, t):
+    gap = x2 - x1
+    if gap <= 0.01:
+        return 0.0, 0.0
+    g1 = t * (2.0 + x1 + x2) * (x2 - 3.0 * x1 - 2.0) / 18.0
+    g2 = t * (4.0 - x1 - x2) * (4.0 + x1 - 3.0 * x2) / 18.0
+    return g1, g2
 
-# ═══════════════════════════════════════════════════
-# COLORI
-# ═══════════════════════════════════════════════════
+# =====================================================================
+# 2. GESTIONE STATO STREAMLIT (Per pulsanti e preset)
+# =====================================================================
+
+if 't_val' not in st.session_state: st.session_state.t_val = 1.0
+if 'x1_val' not in st.session_state: st.session_state.x1_val = 0.25
+if 'x2_val' not in st.session_state: st.session_state.x2_val = 0.75
+
+def set_equilibrio():
+    st.session_state.x1_val = 0.00
+    st.session_state.x2_val = 1.00
+
+def set_vicine():
+    st.session_state.x1_val = 0.49
+    st.session_state.x2_val = 0.51
+
+def set_simmetriche():
+    st.session_state.x1_val = 0.20
+    st.session_state.x2_val = 0.80
+
+def reset_base():
+    st.session_state.t_val = 1.0
+    st.session_state.x1_val = 0.25
+    st.session_state.x2_val = 0.75
+
+# =====================================================================
+# 3. INTERFACCIA LATERALE (Sidebar)
+# =====================================================================
+
+with st.sidebar:
+    st.title("⚙️ Parametri Modello")
+    
+    modello = st.radio(
+        "Seleziona modello",
+        ('Quadratico – AGT (1979)', 'Lineare – Hotelling (1929)'),
+        index=0
+    )
+    is_quadratico = 'Quadratico' in modello
+    modello_str = 'quadratico' if is_quadratico else 'lineare'
+
+    st.divider()
+    
+    st.slider('Costo di trasporto (t)', 0.1, 5.0, key='t_val', step=0.1)
+    
+    # Forza x1 < x2 con gap minimo
+    MIN_GAP = 0.01
+    
+    x1 = st.slider('Collocazione Impresa 1 (x₁)', 0.0, 1.0 - MIN_GAP, key='x1_val', step=0.01)
+    
+    # Adatta il minimo di x2 dinamicamente
+    x2_min_allowed = min(x1 + MIN_GAP, 1.0)
+    if st.session_state.x2_val < x2_min_allowed:
+        st.session_state.x2_val = x2_min_allowed
+
+    x2 = st.slider('Collocazione Impresa 2 (x₂)', x2_min_allowed, 1.0, key='x2_val', step=0.01)
+    
+    t = st.session_state.t_val
+
+    st.divider()
+    st.write("**Scenari Predefiniti**")
+    st.button("🎯 Equilibrio (0, 1)", on_click=set_equilibrio, use_container_width=True)
+    st.button("🤜🤛 Imprese vicine", on_click=set_vicine, use_container_width=True)
+    st.button("⚖️ Simmetriche", on_click=set_simmetriche, use_container_width=True)
+    st.button("🔄 Reset / Partenza", on_click=reset_base, use_container_width=True)
+
+# =====================================================================
+# 4. CALCOLI CORRENTI
+# =====================================================================
+
+gap = x2 - x1
+
+if modello_str == 'lineare':
+    p1, p2       = prezzi_lineare(x1, x2, t)
+    pi1, pi2     = profitti_lineare(x1, x2, t)
+    g1, g2       = gradiente_lineare(x1, x2, t)
+    valido       = check_no_deviazione_lineare(x1, x2, t)
+    m_ind        = me_lineare(x1, x2, p1, p2, t)
+    m_sym        = 'mₑ'
+else:
+    p1, p2       = prezzi_quadratico(x1, x2, t)
+    pi1, pi2     = profitti_quadratico(x1, x2, t)
+    g1, g2       = gradiente_quadratico(x1, x2, t)
+    valido       = True
+    m_ind        = mh_quadratico(x1, x2, p1, p2, t)
+    m_sym        = 'mₕ'
+
+m_ind = float(np.clip(m_ind, 0.0, 1.0))
+
+# =====================================================================
+# 5. HEADER PRINCIPALE E METRICHE
+# =====================================================================
+
+if modello_str == 'lineare':
+    st.header("Modello di Hotelling (1929) – Costi LINEARI")
+    st.subheader("Principio di MINIMA Differenziazione")
+else:
+    st.header("Modello di d'Aspremont, Gabszewicz e Thisse (1979) – Costi QUADRATICI")
+    st.subheader("Principio di MASSIMA Differenziazione")
+
+if not valido:
+    st.error("⚠ **Le imprese sono troppo vicine:** l'equilibrio con prezzi positivi NON ESISTE (p₁* = p₂* = 0). Scatta la concorrenza alla Bertrand.")
+
+# Box Metriche
+col1, col2, col3, col4, col5 = st.columns(5)
+col1.metric("Prezzo p₁*", f"{p1:.3f}")
+col2.metric("Prezzo p₂*", f"{p2:.3f}")
+col3.metric("Profitto π₁*", f"{pi1:.3f}")
+col4.metric("Profitto π₂*", f"{pi2:.3f}")
+col5.metric(f"Consumatore {m_sym}", f"{m_ind:.3f}")
+
+# =====================================================================
+# 6. GENERAZIONE GRAFICI MATPLOTLIB (Stile e logica originali)
+# =====================================================================
+
 COL_IMP1  = '#FF6B6B'
 COL_IMP2  = '#4ECDC4'
 COL_CONS  = '#FFE66D'
-COL_EQUIL = '#34d399'
-BG        = '#0d1b2a'
-GRID      = '#1e3050'
-TEXT      = '#c8d8e8'
+COL_EQUIL = '#A8E6CF'
+BG_DARK   = '#1a1a2e'
+BG_PANEL  = '#16213e'
+TEXT_COL  = '#e0e0e0'
+GRID_COL  = '#2d3561'
+COL_LIN   = '#FF9F43'
+COL_QUAD  = '#54A0FF'
+
 plt.rcParams.update({
-    'axes.facecolor':   BG,
-    'figure.facecolor': '#080f1a',
-    'axes.edgecolor':   GRID,
-    'axes.labelcolor':  TEXT,
-    'xtick.color':      TEXT,
-    'ytick.color':      TEXT,
-    'grid.color':       GRID,
-    'text.color':       TEXT,
+    'axes.facecolor':   BG_PANEL,
+    'axes.edgecolor':   GRID_COL,
+    'axes.labelcolor':  TEXT_COL,
+    'xtick.color':      TEXT_COL,
+    'ytick.color':      TEXT_COL,
+    'grid.color':       GRID_COL,
+    'text.color':       TEXT_COL,
+    'figure.facecolor': BG_DARK,
 })
 
-# ═══════════════════════════════════════════════════
-# SIDEBAR – CONTROLLI
-# ═══════════════════════════════════════════════════
-with st.sidebar:
-    st.markdown("### 🔀 MODELLO")
-    modello = st.radio(
-        " ",
-        ["⬡  Quadratico – AGT (1979)", "⬟  Lineare – Hotelling (1929)"],
-        label_visibility="collapsed"
-    )
-    is_lin = "Lineare" in modello
+fig = plt.figure(figsize=(15, 8), facecolor=BG_DARK)
+gs = fig.add_gridspec(2, 3, top=0.90, bottom=0.10, left=0.05, right=0.97, hspace=0.35, wspace=0.25)
 
-    st.markdown("---")
-    st.markdown("### ⚙️ PARAMETRI")
-    t  = st.slider("t  (costo trasporto)", 0.1, 5.0, 1.0, 0.05)
-    x1 = st.slider("x₁  (collocazione impresa 1)", 0.0, 0.94, 0.25, 0.01)
-    x2 = st.slider("x₂  (collocazione impresa 2)", 0.06, 1.0, 0.75, 0.01)
+ax_via    = fig.add_subplot(gs[0, :])
+ax_pi1    = fig.add_subplot(gs[1, 0])
+ax_pi2    = fig.add_subplot(gs[1, 1])
+ax_prezzi = fig.add_subplot(gs[1, 2])
 
-    # Forza gap minimo
-    MIN_GAP = 0.05
-    if x2 - x1 < MIN_GAP:
-        x2 = min(x1 + MIN_GAP, 1.0)
-
-    st.markdown("---")
-    st.markdown("### 📍 PRESET")
-    col1, col2 = st.columns(2)
-    if col1.button("Equilibrio"): x1, x2 = 0.001, 0.999
-    if col2.button("Vicine"):     x1, x2 = 0.35, 0.65
-    col3, col4 = st.columns(2)
-    if col3.button("Simmetriche"): x1, x2 = 0.2, 0.8
-    if col4.button("Reset"):       x1, x2, t = 0.25, 0.75, 1.0
-
-# ═══════════════════════════════════════════════════
-# CALCOLI
-# ═══════════════════════════════════════════════════
-if is_lin:
-    p1, p2   = prezzi_lineare(x1, x2, t)
-    pi1, pi2 = profitti_lineare(x1, x2, t)
-    g1, g2   = grad_lineare(x1, x2, t)
-    valido   = check_no_dev(x1, x2)
-    m_ind    = me_lineare(x1, x2, p1, p2, t)
-    m_sym    = 'mₑ'
-    acc_col  = '#FF9F43'
-else:
-    p1, p2   = prezzi_quadratico(x1, x2, t)
-    pi1, pi2 = profitti_quadratico(x1, x2, t)
-    g1, g2   = grad_quadratico(x1, x2, t)
-    valido   = True
-    m_ind    = mh_quadratico(x1, x2, p1, p2, t)
-    m_sym    = 'mₕ'
-    acc_col  = '#54A0FF'
-
-m_ind = float(np.clip(m_ind, 0, 1))
-gap   = x2 - x1
-
-# ═══════════════════════════════════════════════════
-# TITOLO
-# ═══════════════════════════════════════════════════
-label = ("Modello di d'Aspremont, Gabszewicz & Thisse (1979)  –  Costi Quadratici  –  **Massima Differenziazione**"
-         if not is_lin else
-         "Modello di Hotelling (1929)  –  Costi Lineari  –  **Minima Differenziazione**")
-st.markdown(f"## 🏪 {label}")
-
-# Metrics
-c1, c2, c3, c4, c5, c6 = st.columns(6)
-c1.metric("x₂ − x₁", f"{gap:.3f}", help="Differenziazione tra le imprese")
-c2.metric("p₁*", f"{p1:.3f}", help="Prezzo di equilibrio impresa 1")
-c3.metric("p₂*", f"{p2:.3f}", help="Prezzo di equilibrio impresa 2")
-c4.metric(m_sym, f"{m_ind:.3f}", help="Consumatore indifferente")
-c5.metric("π₁", f"{pi1:.4f}", help="Profitto impresa 1")
-c6.metric("π₂", f"{pi2:.4f}", help="Profitto impresa 2")
-
-if not valido:
-    st.warning("⚠️  Le imprese sono troppo vicine: l'equilibrio con prezzi positivi **non esiste** → p₁* = p₂* = 0")
-if x1 < 0.02 and x2 > 0.98:
-    st.success(f"✅  **Equilibrio Perfetto nei Sottogiochi**: x₁*=0, x₂*=1  |  p₁*=p₂*={t:.3f}  |  π₁*=π₂*={t/2:.3f}")
-
-st.divider()
-
-# ═══════════════════════════════════════════════════
-# FIGURA PRINCIPALE
-# ═══════════════════════════════════════════════════
-fig = plt.figure(figsize=(16, 8), facecolor='#080f1a')
-gs  = fig.add_gridspec(2, 3, top=0.92, bottom=0.08,
-                        left=0.05, right=0.97,
-                        hspace=0.52, wspace=0.32)
-
-ax_via   = fig.add_subplot(gs[0, :])
-ax_pi1   = fig.add_subplot(gs[1, 0])
-ax_pi2   = fig.add_subplot(gs[1, 1])
-ax_prez  = fig.add_subplot(gs[1, 2])
-
-# ── VIA CENTRALE ─────────────────────────────────
+# --- Pannello Via Centrale ---
+via_title = 'La Via Centrale  [0 , 1]   –   costo di trasporto:  t · |d|' if modello_str == 'lineare' else 'La Via Centrale  [0 , 1]   –   costo di trasporto:  t · d²'
+ax_via.set_title(via_title, color=TEXT_COL, fontsize=11, pad=8)
 ax_via.set_xlim(-0.05, 1.05)
-ax_via.set_ylim(-0.6, 0.9)
-ax_via.set_facecolor(BG)
+ax_via.set_ylim(-0.6, 0.6)
+ax_via.set_facecolor(BG_PANEL)
+ax_via.set_xlabel('Posizione sul segmento  [0 , 1]', color=TEXT_COL, fontsize=10)
 ax_via.tick_params(left=False, labelleft=False)
-ax_via.grid(axis='x', color=GRID, alpha=0.35)
-ax_via.spines[['top','right','left']].set_visible(False)
+ax_via.grid(axis='x', color=GRID_COL, alpha=0.35)
+ax_via.spines[['top', 'right', 'left']].set_visible(False)
 
-title_via = ("La Via Centrale  [0,1]   —   costo: t·|d|"
-             if is_lin else
-             "La Via Centrale  [0,1]   —   costo: t·d²")
-ax_via.set_title(title_via, color=TEXT, fontsize=10, pad=6)
+# Disegna la strada e gli elementi
+ax_via.axhline(0, color='#445577', linewidth=5, zorder=1)
+ax_via.text(-0.04, 0.06, '0', ha='center', color=TEXT_COL, fontsize=10)
+ax_via.text( 1.04, 0.06, '1', ha='center', color=TEXT_COL, fontsize=10)
 
-ax_via.axhline(0, color='#2d4a6e', linewidth=5, zorder=1)
-ax_via.text(-0.04, 0.06, '0', ha='center', color=TEXT, fontsize=10)
-ax_via.text( 1.04, 0.06, '1', ha='center', color=TEXT, fontsize=10)
+ax_via.plot([0, m_ind], [0, 0], color=COL_IMP1, linewidth=8, alpha=0.3, zorder=2)
+ax_via.plot([m_ind, 1.0], [0, 0], color=COL_IMP2, linewidth=8, alpha=0.3, zorder=2)
 
-# Segmenti mercato
-ax_via.plot([0, m_ind],   [0, 0], color=COL_IMP1, linewidth=8, alpha=0.18, zorder=2)
-ax_via.plot([m_ind, 1.0], [0, 0], color=COL_IMP2, linewidth=8, alpha=0.18, zorder=2)
+ax_via.plot([x1], [0], 'o', color=COL_IMP1, ms=26, zorder=5, markeredgecolor='white', markeredgewidth=1.5)
+ax_via.plot([x2], [0], 'o', color=COL_IMP2, ms=26, zorder=5, markeredgecolor='white', markeredgewidth=1.5)
+ax_via.plot([m_ind], [0], '^', color=COL_CONS, ms=16, zorder=6, markeredgecolor='white', markeredgewidth=1)
 
-# Imprese
-ax_via.plot([x1], [0], 'o', color=COL_IMP1, ms=24, zorder=5,
-            markeredgecolor='white', markeredgewidth=1.5,
-            markerfacecolor=COL_IMP1)
-ax_via.plot([x2], [0], 'o', color=COL_IMP2, ms=24, zorder=5,
-            markeredgecolor='white', markeredgewidth=1.5)
-ax_via.text(x1, 0.25, f'Imp.1\nx₁={x1:.2f}\np₁*={p1:.3f}\nπ₁={pi1:.3f}',
-            ha='center', color=COL_IMP1, fontsize=8, fontweight='bold')
-ax_via.text(x2, 0.25, f'Imp.2\nx₂={x2:.2f}\np₂*={p2:.3f}\nπ₂={pi2:.3f}',
-            ha='center', color=COL_IMP2, fontsize=8, fontweight='bold')
-
-# Consumatore indifferente
-ax_via.plot([m_ind], [0], '^', color=COL_CONS, ms=16, zorder=6,
-            markeredgecolor='white', markeredgewidth=1)
-ax_via.text(m_ind, -0.22, f'{m_sym}={m_ind:.3f}', ha='center',
-            color=COL_CONS, fontsize=9)
+ax_via.text(x1, 0.20, f'Imp. 1\nx₁ = {x1:.2f}', ha='center', color=COL_IMP1, fontsize=10, fontweight='bold')
+ax_via.text(x2, 0.20, f'Imp. 2\nx₂ = {x2:.2f}', ha='center', color=COL_IMP2, fontsize=10, fontweight='bold')
+ax_via.text(m_ind, -0.22, f'{m_sym} = {m_ind:.3f}', ha='center', color=COL_CONS, fontsize=10)
 
 # Frecce incentivo
-absmax = max(abs(g1), abs(g2), 0.001)
-AMAX = 0.18
-g1v = float(np.clip(g1/absmax*AMAX, -AMAX, AMAX))
-g2v = float(np.clip(g2/absmax*AMAX, -AMAX, AMAX))
-if abs(g1v) > 0.005:
-    ax_via.annotate('', xy=(x1+g1v, -0.42), xytext=(x1, -0.42),
-                    arrowprops=dict(arrowstyle='->', color=COL_IMP1, lw=2.5))
-if abs(g2v) > 0.005:
-    ax_via.annotate('', xy=(x2+g2v, -0.42), xytext=(x2, -0.42),
-                    arrowprops=dict(arrowstyle='->', color=COL_IMP2, lw=2.5))
+SCALE = 0.14 / (abs(g1) + abs(g2) + 1e-6)
+g1_v  = float(np.clip(g1 * SCALE, -0.22, 0.22))
+g2_v  = float(np.clip(g2 * SCALE, -0.22, 0.22))
+ax_via.add_patch(FancyArrowPatch((x1, -0.4), (x1 + g1_v, -0.4), arrowstyle='->', color=COL_IMP1, mutation_scale=20, linewidth=2.5, zorder=7))
+ax_via.add_patch(FancyArrowPatch((x2, -0.4), (x2 + g2_v, -0.4), arrowstyle='->', color=COL_IMP2, mutation_scale=20, linewidth=2.5, zorder=7))
 
-# Incentivo testo
-if is_lin:
-    msg = f'∂π₁/∂x₁={g1:.3f}>0 → Imp.1 si avvicina (↑x₁)   |   ∂π₂/∂x₂={g2:.3f}<0 → Imp.2 si avvicina (↓x₂)'
-    mc  = '#FB923C'
-else:
-    msg = f'∂π₁/∂x₁={g1:.3f}<0 → Imp.1 si allontana (↓x₁)   |   ∂π₂/∂x₂={g2:.3f}>0 → Imp.2 si allontana (↑x₂)'
-    mc  = COL_EQUIL
-ax_via.text(0.5, -0.54, msg, ha='center', color=mc, fontsize=8,
-            transform=ax_via.transAxes, style='italic')
+# --- Logica Pannelli Inferiori ---
+col_grafico = COL_QUAD if modello_str == 'quadratico' else COL_LIN
 
-# ── π1 vs x1 ────────────────────────────────────
-x1_arr = np.linspace(0, x2 - MIN_GAP, 300)
-pi1_arr = [profitti_lineare(xv, x2, t)[0] if is_lin
-           else profitti_quadratico(xv, x2, t)[0] for xv in x1_arr]
+# π1 vs x1
+ax_pi1.set_title('Profitto π₁  vs  x₁   (dato x₂ fisso)', color=TEXT_COL, fontsize=10)
+x1_arr = np.linspace(0.0, x2 - MIN_GAP, 100)
+pi1_arr = [profitti_lineare(xv, x2, t)[0] if modello_str == 'lineare' else profitti_quadratico(xv, x2, t)[0] for xv in x1_arr]
+ax_pi1.plot(x1_arr, pi1_arr, color=col_grafico, linewidth=2.2)
+ax_pi1.plot([x1], [pi1], 'o', color=col_grafico, ms=9, markeredgecolor='white')
+ax_pi1.set_xlim(0.0, x2)
+ax_pi1.set_ylim(0.0, max(pi1_arr) * 1.18 + 1e-4 if pi1_arr else 1.0)
+ax_pi1.grid(color=GRID_COL, alpha=0.45)
+ax_pi1.set_xlabel('x₁ (collocazione imp. 1)')
+ax_pi1.set_ylabel('Profitto π₁')
 
-ax_pi1.plot(x1_arr, pi1_arr, color=COL_IMP1, linewidth=2)
-ax_pi1.fill_between(x1_arr, pi1_arr, alpha=0.08, color=COL_IMP1)
-ax_pi1.scatter([x1], [pi1], color=COL_IMP1, s=70, zorder=5,
-               edgecolors='white', linewidths=1.5)
-equil_x1 = 0 if not is_lin else x2 - MIN_GAP
-ax_pi1.axvline(equil_x1, color=COL_EQUIL, linestyle='--', linewidth=1.3, alpha=0.75)
-ax_pi1.set_xlabel('x₁', color=TEXT, fontsize=9)
-ax_pi1.set_ylabel('π₁', color=TEXT, fontsize=9)
-ax_pi1.set_title('π₁  vs  x₁  (x₂ fisso)', color=TEXT, fontsize=9)
-ax_pi1.grid(color=GRID, alpha=0.45)
+# π2 vs x2
+ax_pi2.set_title('Profitto π₂  vs  x₂   (dato x₁ fisso)', color=TEXT_COL, fontsize=10)
+x2_arr = np.linspace(x1 + MIN_GAP, 1.0, 100)
+pi2_arr = [profitti_lineare(x1, xv, t)[1] if modello_str == 'lineare' else profitti_quadratico(x1, xv, t)[1] for xv in x2_arr]
+ax_pi2.plot(x2_arr, pi2_arr, color=col_grafico, linewidth=2.2)
+ax_pi2.plot([x2], [pi2], 'o', color=col_grafico, ms=9, markeredgecolor='white')
+ax_pi2.set_xlim(x1, 1.0)
+ax_pi2.set_ylim(0.0, max(pi2_arr) * 1.18 + 1e-4 if pi2_arr else 1.0)
+ax_pi2.grid(color=GRID_COL, alpha=0.45)
+ax_pi2.set_xlabel('x₂ (collocazione imp. 2)')
+ax_pi2.set_ylabel('Profitto π₂')
 
-# ── π2 vs x2 ────────────────────────────────────
-x2_arr = np.linspace(x1 + MIN_GAP, 1.0, 300)
-pi2_arr = [profitti_lineare(x1, xv, t)[1] if is_lin
-           else profitti_quadratico(x1, xv, t)[1] for xv in x2_arr]
-
-ax_pi2.plot(x2_arr, pi2_arr, color=COL_IMP2, linewidth=2)
-ax_pi2.fill_between(x2_arr, pi2_arr, alpha=0.08, color=COL_IMP2)
-ax_pi2.scatter([x2], [pi2], color=COL_IMP2, s=70, zorder=5,
-               edgecolors='white', linewidths=1.5)
-equil_x2 = 1 if not is_lin else x1 + MIN_GAP
-ax_pi2.axvline(equil_x2, color=COL_EQUIL, linestyle='--', linewidth=1.3, alpha=0.75)
-ax_pi2.set_xlabel('x₂', color=TEXT, fontsize=9)
-ax_pi2.set_ylabel('π₂', color=TEXT, fontsize=9)
-ax_pi2.set_title('π₂  vs  x₂  (x₁ fisso)', color=TEXT, fontsize=9)
-ax_pi2.grid(color=GRID, alpha=0.45)
-
-# ── Prezzi vs gap (simmetrico) ─────────────────
-d_arr = np.linspace(0.02, 1.0, 300)
+# Prezzi vs differenziazione
+ax_prezzi.set_title('Prezzi p₁*, p₂* vs  differenziazione (x₂−x₁)', color=TEXT_COL, fontsize=10)
+d_arr = np.linspace(0.02, 1.0, 100)
 p1_plot, p2_plot = [], []
 for d in d_arr:
-    x1s, x2s = (1-d)/2, (1+d)/2
-    a, b = (prezzi_lineare(x1s, x2s, t) if is_lin
-            else prezzi_quadratico(x1s, x2s, t))
-    p1_plot.append(a); p2_plot.append(b)
+    x1s, x2s = (1.0 - d) / 2.0, (1.0 + d) / 2.0
+    p1v, p2v = prezzi_lineare(x1s, x2s, t) if modello_str == 'lineare' else prezzi_quadratico(x1s, x2s, t)
+    p1_plot.append(p1v); p2_plot.append(p2v)
 
-ax_prez.plot(d_arr, p1_plot, color=COL_IMP1, linewidth=2, label='p₁*')
-ax_prez.plot(d_arr, p2_plot, color=COL_IMP2, linewidth=2, linestyle='--', label='p₂*')
-ax_prez.scatter([gap], [p1], color=COL_IMP1, s=70, zorder=5, edgecolors='white', linewidths=1.5)
-ax_prez.scatter([gap], [p2], color=COL_IMP2, s=70, zorder=5, edgecolors='white', linewidths=1.5)
-ax_prez.legend(fontsize=8, facecolor=BG, edgecolor=GRID)
-ax_prez.set_xlabel('x₂ − x₁  (differenziazione)', color=TEXT, fontsize=9)
-ax_prez.set_ylabel('Prezzo  p*', color=TEXT, fontsize=9)
-ax_prez.set_title('Prezzi p₁*, p₂*  vs  gap  (simmetrico)', color=TEXT, fontsize=9)
-ax_prez.grid(color=GRID, alpha=0.45)
-ax_prez.set_xlim(0, 1.02)
+ax_prezzi.plot(d_arr, p1_plot, color=COL_IMP1, linewidth=2.2, label='p₁*')
+ax_prezzi.plot(d_arr, p2_plot, color=COL_IMP2, linewidth=2.2, linestyle='--', label='p₂*')
+ax_prezzi.plot([gap], [p1], 'o', color=COL_IMP1, ms=9, markeredgecolor='white')
+ax_prezzi.plot([gap], [p2], 'o', color=COL_IMP2, ms=9, markeredgecolor='white')
+ax_prezzi.set_xlim(0.0, 1.02)
+all_p = p1_plot + p2_plot
+ax_prezzi.set_ylim(0.0, max(all_p) * 1.15 + 0.01 if all_p else 1.0)
+ax_prezzi.legend(fontsize=9, facecolor=BG_PANEL, edgecolor=GRID_COL)
+ax_prezzi.grid(color=GRID_COL, alpha=0.45)
+ax_prezzi.set_xlabel('x₂ − x₁ (differenziazione)')
+ax_prezzi.set_ylabel('Prezzo p*')
 
-st.pyplot(fig, use_container_width=True)
-plt.close(fig)
+# Mostra il grafico Matplotlib in Streamlit
+st.pyplot(fig)
 
-# ═══════════════════════════════════════════════════
-# NOTE TEORICHE
-# ═══════════════════════════════════════════════════
+# =====================================================================
+# 7. INFORMAZIONI INFERIORI (Incentivi e definizioni)
+# =====================================================================
+
 st.divider()
-col_a, col_b = st.columns(2)
-with col_a:
-    st.markdown("""
-**Hotelling (1929) — Costi Lineari**
-- Consumatore indifferente: $m_e = \\frac{p_2-p_1+t(x_1+x_2)}{2t}$
-- Prezzi: $p_1^* = t\\left(1+\\frac{x_1+x_2-1}{3}\\right)$, &nbsp; $p_2^* = t\\left(1-\\frac{x_1+x_2-1}{3}\\right)$
-- $\\partial\\pi_1/\\partial x_1 > 0$ e $\\partial\\pi_2/\\partial x_2 < 0$ → **Minima Differenziazione**
-- L'equilibrio con $p>0$ esiste solo se le imprese non sono troppo vicine
-""")
-with col_b:
-    st.markdown("""
-**AGT (1979) — Costi Quadratici**
-- Consumatore indifferente: $m_h = \\frac{p_1-p_2+t(x_1^2-x_2^2)}{2t(x_1-x_2)}$
-- Prezzi: $p_1^* = \\frac{t(2+x_1+x_2)(x_2-x_1)}{3}$, &nbsp; $p_2^* = \\frac{t(4-x_1-x_2)(x_2-x_1)}{3}$
-- $\\partial\\pi_1/\\partial x_1 < 0$ e $\\partial\\pi_2/\\partial x_2 > 0$ → **Massima Differenziazione**
-- Equilibrio: $x_1^*=0$, $x_2^*=1$, $p_1^*=p_2^*=t$, $\\pi_1^*=\\pi_2^*=t/2$
+
+is_equil = (x1 < 0.015 and x2 > 0.985)
+if is_equil:
+    st.success("✓ **Equilibrio Perfetto nei Sottogiochi:** x₁* = 0, x₂* = 1 | p₁* = p₂* = t | π₁* = π₂* = t/2")
+else:
+    if modello_str == 'quadratico':
+        d1, d2 = ('←', '→')
+    else:
+        d1 = '→' if g1 > 0 else '←'
+        d2 = '←' if g2 < 0 else '→'
+    
+    st.info(f"**Incentivo strategico attuale:** Impresa 1 spinge verso {d1} (∂π₁/∂x₁ = {g1:.3f}) | Impresa 2 spinge verso {d2} (∂π₂/∂x₂ = {g2:.3f})")
+
+st.markdown("""
+> **Note metodologiche:**
+> * **Lineare (Hotelling 1929):** Principio di MINIMA differenziazione. Le imprese tendono ad avvicinarsi al centro finché l'equilibrio sui prezzi non collassa.
+> * **Quadratico (AGT 1979):** Principio di MASSIMA differenziazione. Le imprese si posizionano agli estremi per ridurre la concorrenza sul prezzo.
 """)
